@@ -43,7 +43,7 @@
       delegate_to: localhost
   
     # --- BLINDATURA SERVIZIO SSH ---
-    - name: 4. Disabilitazione login utente Root
+    - name: 4a. Disabilitazione login utente Root
       lineinfile:
         path: /etc/ssh/sshd_config
         regexp: '^#?PermitRootLogin'
@@ -82,12 +82,7 @@
         name: fail2ban
         state: present
 
-    - name: 9. Avvio e abilitazione servizio Fail2Ban
-      service:
-        name: fail2ban
-        state: started
-        enabled: yes
-    - name: 10. Deploy configurazione jail SSH per Fail2Ban
+    - name: 9. Deploy configurazione jail SSH per Fail2Ban
       copy:
         dest: /etc/fail2ban/jail.d/sshd.conf
         content: |
@@ -99,7 +94,13 @@
           maxretry = 5
           bantime  = 3600
         mode: '0644'
-      notify: Restart Fail2Ban
+
+    - name: 10. Avvio e abilitazione servizio Fail2Ban
+      service:
+        name: fail2ban
+        state: started
+        enabled: yes
+  
   # I gestori vengono eseguiti solo se richiamati dai task precedenti
   handlers:
     - name: Restart SSH
