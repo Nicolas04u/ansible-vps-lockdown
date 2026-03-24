@@ -1,0 +1,89 @@
+---
+# ==============================================================================
+# PROJECT: ansible-vps-lockdown
+# DESCRIPTION: Infrastructure as Code (IaC) security baseline for RHEL/Rocky VPS.
+# AUTHOR: Nicolas - Freelance Linux SysAdmin
+# ==============================================================================
+
+- name: Security Hardening & Initial Provisioning
+  hosts: all
+  become: yes
+  vars:
+    admin_user: "nicolas"
+    ssh_key_path: "~/.ssh/id_rsa.pub"
+
+  tasks:
+    # --- GESTIONE UTENTI E PRIVILEGI ---
+    - name: 1. Creazione utente amministratore
+      user:
+        name: "{{ admin_user }}"
+        groups: wheel
+        append: yes
+        shell: /bin/bash
+        state: present
+
+    - name: 2. Setup Sudo password-less per il nuovo utente
+      copy:
+        content: "{{ admin_user }} ALL=(ALL) NOPASSWD:ALL"
+        dest: "/etc/sudoers.d/{{ admin_user }}"
+        validate: /usr/sbin/visudo -cf %s
+        mode: '0440'
+
+    - name: 3. Deployment chiave pubblica SSH
+      authorized_key:
+        user: "{{ admin_user }}"
+        state: present
+        key: "{{ lookup('file', ssh_key_path) }}"
+
+    # --- BLINDATURA SERVIZIO SSH ---
+    - name: 4. Disabilitazione login utente Root
+      lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: '^#?PermitRootLogin'
+        line: 'PermitRootLogin no'
+        state: present
+      notify: Restart SSH
+
+    - name: 5. Disabilitazione autenticazione con Password
+      lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: '^#?PasswordAuthentication'
+        line: 'PasswordAuthentication no'
+        state: present
+      notify: Restart SSH
+
+    # --- FIREWALL E SICUREZZA DI RETE ---
+    - name: 6. Configurazione regole Firewalld (Solo servizi essenziali)
+      firewalld:
+        service: "{{ item }}"
+        permanent: yes
+        state: enabled
+        immediate: yes
+      loop:
+        - ssh
+        - http
+        - https
+
+    # --- SISTEMA INTRUSION PREVENTION (FAIL2BAN) ---
+    - name: 7. Installazione repository EPEL (Richiesto per Fail2Ban su RHEL)
+      dnf:
+        name: epel-release
+        state: present
+
+    - name: 8. Installazione Fail2Ban
+      dnf:
+        name: fail2ban
+        state: present
+
+    - name: 9. Avvio e abilitazione servizio Fail2Ban
+      service:
+        name: fail2ban
+        state: started
+        enabled: yes
+
+  # I gestori vengono eseguiti solo se richiamati dai task precedenti
+  handlers:
+    - name: Restart SSH
+      service:
+        name: sshd
+        state: restarted
