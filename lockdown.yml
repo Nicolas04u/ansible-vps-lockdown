@@ -10,7 +10,7 @@
   become: yes
   vars:
     admin_user: "nicolas"
-    ssh_key_path: "~/.ssh/id_rsa.pub"
+    ssh_key_path: "{{ lookup('env', 'HOME') }}/.ssh/id_rsa.pub"
 
   tasks:
     # --- GESTIONE UTENTI E PRIVILEGI ---
@@ -22,9 +22,9 @@
         shell: /bin/bash
         state: present
 
-    - name: 2. Setup Sudo password-less per il nuovo utente
+    - name: 2. Setup Sudo con password per il nuovo utente
       copy:
-        content: "{{ admin_user }} ALL=(ALL) NOPASSWD:ALL"
+        content: "{{ admin_user }} ALL=(ALL) ALL"
         dest: "/etc/sudoers.d/{{ admin_user }}"
         validate: /usr/sbin/visudo -cf %s
         mode: '0440'
@@ -34,7 +34,14 @@
         user: "{{ admin_user }}"
         state: present
         key: "{{ lookup('file', ssh_key_path) }}"
-
+        
+    - name: 4. Verifica raggiungibilità SSH sulla porta 22
+      wait_for:
+        host: "{{ inventory_hostname }}"
+        port: 22
+        timeout: 10
+      delegate_to: localhost
+  
     # --- BLINDATURA SERVIZIO SSH ---
     - name: 4. Disabilitazione login utente Root
       lineinfile:
@@ -80,10 +87,26 @@
         name: fail2ban
         state: started
         enabled: yes
-
+    - name: 10. Deploy configurazione jail SSH per Fail2Ban
+      copy:
+        dest: /etc/fail2ban/jail.d/sshd.conf
+        content: |
+          [sshd]
+          enabled = true
+          port    = ssh
+          logpath = %(sshd_log)s
+          backend = %(sshd_backend)s
+          maxretry = 5
+          bantime  = 3600
+        mode: '0644'
+      notify: Restart Fail2Ban
   # I gestori vengono eseguiti solo se richiamati dai task precedenti
   handlers:
     - name: Restart SSH
       service:
         name: sshd
+        state: restarted
+    - name: Restart Fail2Ban
+      service:
+        name: fail2ban
         state: restarted
